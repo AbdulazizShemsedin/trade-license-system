@@ -59,7 +59,7 @@ public class TradeLicenseCommandService {
 
         // 2. Verify Role (RBAC)
         if (user.getRole() != UserRole.REVIEWER) {
-            throw new SecurityException("Access Denied: User is not a Reviewer.");
+            throw new SecurityException("Access Denied!: User is not a Reviewer.");
         }
 
         TradeLicense license = repository.findById(id);
