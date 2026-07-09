@@ -7,11 +7,5 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class TradeLicenseApp {
     public static void main(String[] args) {
         SpringApplication.run(TradeLicenseApp.class, args);
-
-        System.out.printf("Hello and welcome!");
-
-        for (int i = 1; i <= 5; i++) {
-            System.out.println("i = " + i);
-        }
     }
 }
