@@ -1,6 +1,13 @@
 package org.tradeLicenseSystem.domain.model;
 
-// domain/model/TradeLicenseStatus.java
+/**
+ * Strict workflow states for a Trade License application.
+ * Transitions: DRAFT -> SUBMITTED -> UNDER_REVIEW -> APPROVED | REJECTED
+ */
 public enum TradeLicenseStatus {
-    DRAFT,PENDING, REVIEWED, ADJUSTMENT_REQUIRED, ACCEPTED, REJECTED, APPROVED
+    DRAFT,
+    SUBMITTED,
+    UNDER_REVIEW,
+    APPROVED,
+    REJECTED
 }

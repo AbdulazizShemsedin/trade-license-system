@@ -2,10 +2,10 @@ package org.tradeLicenseSystem.domain.model;
 
 /**
  * Defines the authorized roles within the Trade License System.
- * This is the "Source of Truth" for identity-based logic.
+ * This is the "Source of Truth" for identity-based access control.
  */
 public enum UserRole {
-    APPLICANT, // Can create applications and settle payments
-    REVIEWER,  // Can accept or reject pending applications
-    APPROVER   // Can give final legal approval to reviewed licenses
+    APPLICANT, // Can create, edit DRAFT, and submit applications
+    REVIEWER,  // Can claim SUBMITTED applications and transition to UNDER_REVIEW
+    APPROVER   // Can issue final APPROVED or REJECTED decisions
 }

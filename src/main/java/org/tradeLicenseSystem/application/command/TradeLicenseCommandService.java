@@ -1,93 +1,125 @@
 package org.tradeLicenseSystem.application.command;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.tradeLicenseSystem.domain.factory.TradeLicenseFactory;
 import org.tradeLicenseSystem.domain.model.LicenseType;
 import org.tradeLicenseSystem.domain.model.TradeLicense;
-import org.tradeLicenseSystem.domain.model.UserRole;
+import org.tradeLicenseSystem.domain.model.TradeLicenseStatus;
 import org.tradeLicenseSystem.domain.repository.TradeLicenseRepository;
-import org.tradeLicenseSystem.infrastructure.entity.UserEntity;
-import org.tradeLicenseSystem.infrastructure.repository.UserRepository;
+import org.tradeLicenseSystem.infrastructure.entity.AuditLogEntity;
+import org.tradeLicenseSystem.infrastructure.repository.AuditLogRepository;
 
 import java.util.List;
 
+/**
+ * Command service — handles all state-mutating operations.
+ * Enforces RBAC via @PreAuthorize and domain-level state transition guards.
+ */
 @Service
 @Transactional
 public class TradeLicenseCommandService {
-    private final TradeLicenseRepository repository;
-    private final TradeLicenseFactory factory; // Inject the factory
-    private final UserRepository userRepository;
 
-    public TradeLicenseCommandService(TradeLicenseRepository repository, TradeLicenseFactory factory, UserRepository userRepository) {
+    private final TradeLicenseRepository repository;
+    private final TradeLicenseFactory factory;
+    private final AuditLogRepository auditLogRepository;
+
+    public TradeLicenseCommandService(TradeLicenseRepository repository,
+                                       TradeLicenseFactory factory,
+                                       AuditLogRepository auditLogRepository) {
         this.repository = repository;
         this.factory = factory;
-        this.userRepository = userRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
-    public TradeLicense settlePayment(Long id) {
-        TradeLicense license = repository.findById(id);
-        if (license == null) {
-            throw new RuntimeException("License not found with ID: " + id);
+    @PreAuthorize("hasRole('APPLICANT')")
+    public TradeLicense createDraft(Long applicantId, String businessName, String businessAddress,
+                                     String contactEmail, String contactPhone,
+                                     LicenseType licenseType, List<String> documentNames) {
+        TradeLicense license = factory.createDraft(applicantId, businessName, businessAddress,
+                contactEmail, contactPhone, licenseType, documentNames);
+        TradeLicense saved = repository.save(license);
+        logAudit(saved.getId(), "CREATED", "System", applicantId,
+                "Draft application created", null, "DRAFT");
+        return saved;
+    }
+
+    @PreAuthorize("hasRole('APPLICANT')")
+    public TradeLicense updateDraft(Long licenseId, Long applicantId, String businessName,
+                                     String businessAddress, String contactEmail, String contactPhone,
+                                     LicenseType licenseType, List<String> documentNames) {
+        TradeLicense license = findOrThrow(licenseId);
+        if (!license.getApplicantId().equals(applicantId)) {
+            throw new SecurityException("You can only edit your own applications.");
         }
-
-        // Execute the domain logic
-        license.settlePayment();
-
-        // Save the updated state
+        license.updateDraft(businessName, businessAddress, contactEmail, contactPhone,
+                licenseType, documentNames);
         return repository.save(license);
     }
 
-    public TradeLicense findById(Long id) {
-        return repository.findById(id);
+    @PreAuthorize("hasRole('APPLICANT')")
+    public TradeLicense submitApplication(Long licenseId, Long applicantId) {
+        TradeLicense license = findOrThrow(licenseId);
+        String prevStatus = license.getStatus().name();
+        license.submit(applicantId);
+        TradeLicense saved = repository.save(license);
+        logAudit(saved.getId(), "SUBMITTED", "Applicant", applicantId,
+                "Application submitted for review", prevStatus, "SUBMITTED");
+        return saved;
     }
 
-    public List<TradeLicense> findAll() {
-        return repository.findAll();
+    @PreAuthorize("hasRole('REVIEWER')")
+    public TradeLicense startReview(Long licenseId, Long reviewerId, String reviewerName) {
+        TradeLicense license = findOrThrow(licenseId);
+        String prevStatus = license.getStatus().name();
+        license.startReview(reviewerId);
+        TradeLicense saved = repository.save(license);
+        logAudit(saved.getId(), "REVIEW_STARTED", reviewerName, reviewerId,
+                "Application claimed for review", prevStatus, "UNDER_REVIEW");
+        return saved;
     }
 
-    public TradeLicense requestNewApplication(String applicantName, List<String> documents, LicenseType type) {
-        TradeLicense license = factory.createDraft(applicantName, documents, type);
-        license.submit();
-        return repository.save(license);
+    @PreAuthorize("hasRole('APPROVER')")
+    public TradeLicense approveApplication(Long licenseId, Long approverId,
+                                            String approverName, String notes) {
+        TradeLicense license = findOrThrow(licenseId);
+        String prevStatus = license.getStatus().name();
+        license.approve(approverId, notes);
+        TradeLicense saved = repository.save(license);
+        logAudit(saved.getId(), "APPROVED", approverName, approverId,
+                "License approved — Certificate: " + saved.getCertificateNumber(),
+                prevStatus, "APPROVED");
+        return saved;
     }
 
-    public TradeLicense reviewApplication(Long id, String action, Long userId) {
-        // 1. Verify Identity
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new SecurityException("User not found!"));
-
-        // 2. Verify Role (RBAC)
-        if (user.getRole() != UserRole.REVIEWER) {
-            throw new SecurityException("Access Denied!: User is not a Reviewer.");
-        }
-
-        TradeLicense license = repository.findById(id);
-        // Manual null check instead of .orElseThrow()
-        if (license == null) {
-            throw new RuntimeException("License not found with ID: " + id);
-        }
-
-        license.processReview(action);
-        return repository.save(license);
+    @PreAuthorize("hasRole('APPROVER')")
+    public TradeLicense rejectApplication(Long licenseId, Long approverId,
+                                           String approverName, String reason) {
+        TradeLicense license = findOrThrow(licenseId);
+        String prevStatus = license.getStatus().name();
+        license.reject(approverId, reason);
+        TradeLicense saved = repository.save(license);
+        logAudit(saved.getId(), "REJECTED", approverName, approverId,
+                "Rejected: " + reason, prevStatus, "REJECTED");
+        return saved;
     }
 
-    public TradeLicense approveApplication(Long id, String action, Long userId) {
-        // 1. Verify Identity
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new SecurityException("User not found!"));
+    private TradeLicense findOrThrow(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("License not found with ID: " + id));
+    }
 
-        // 2. Verify Role (RBAC)
-        if (user.getRole() != UserRole.APPROVER) {
-            throw new SecurityException("Access Denied: User is not an Approver.");
-        }
-
-        TradeLicense license = repository.findById(id);
-        if (license == null) {
-            throw new RuntimeException("License not found with ID: " + id);
-        }
-
-        license.processFinalApproval(action);
-        return repository.save(license);
+    private void logAudit(Long licenseId, String action, String performedBy,
+                           Long userId, String details, String prev, String next) {
+        AuditLogEntity log = new AuditLogEntity();
+        log.setLicenseId(licenseId);
+        log.setAction(action);
+        log.setPerformedBy(performedBy);
+        log.setPerformedByUserId(userId);
+        log.setDetails(details);
+        log.setPreviousStatus(prev);
+        log.setNewStatus(next);
+        auditLogRepository.save(log);
     }
 }
