@@ -1,4 +1,4 @@
-import type { LicenseStatus } from '../types';
+import type { LicenseStatus } from '../../types';
 
 const statusConfig: Record<LicenseStatus, { label: string; color: string; bg: string; dot: string }> = {
   DRAFT: {
